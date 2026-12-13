@@ -7,6 +7,25 @@ from state import ResearchState
 
 logger = logging.getLogger(__name__)
 
+
+def parse_critique_response(raw_content: str) -> tuple[int, str]:
+    """Parse LLM critique JSON, stripping optional code fences and clamping score to [1, 10]."""
+    content = raw_content.strip()
+    if content.startswith("```"):
+        lines = content.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        content = "\n".join(lines).strip()
+
+    data = json.loads(content)
+    raw_score = int(data.get("score", 7))
+    score = max(1, min(10, raw_score))
+    feedback = data.get("feedback", "No detailed feedback provided.")
+    return score, feedback
+
+
 async def critique_agent(state: ResearchState) -> dict:
     """
     Critique Agent:
@@ -61,18 +80,7 @@ async def critique_agent(state: ResearchState) -> dict:
     # Call LLM
     try:
         response = await llm.ainvoke(messages)
-        content = response.content.strip()
-        
-        # Clean response if LLM accidentally wrapped it in codeblocks
-        if content.startswith("```json"):
-            content = content[7:]
-        if content.endswith("```"):
-            content = content[:-3]
-        content = content.strip()
-        
-        data = json.loads(content)
-        score = int(data.get("score", 7))
-        feedback = data.get("feedback", "No detailed feedback provided.")
+        score, feedback = parse_critique_response(response.content)
     except Exception as e:
         logger.error(f"Error during critique evaluation parsing: {str(e)}")
         # Fallback in case of parse error or timeout to keep the pipeline moving
