@@ -23,7 +23,7 @@ def memory_retrieve(state: ResearchState) -> dict:
     similar to the current query. Injects findings into past_memories.
     """
     query = state.get("query", "")
-    if not query:
+    if not isinstance(query, str) or not query.strip():
         return {"past_memories": [], "current_agent": "memory_retrieve"}
 
     logger.info(f"Memory Agent checking past memories for query: {query}")
@@ -39,20 +39,22 @@ def memory_retrieve(state: ResearchState) -> dict:
             name=collection_name,
             embedding_function=emb_fn
         )
-        
+
         # Check if collection is empty
-        if collection.count() > 0:
+        count = collection.count()
+        if count > 0:
             query_results = collection.query(
                 query_texts=[query],
-                n_results=2
+                n_results=min(2, count),
             )
-            
+
             if query_results and "documents" in query_results and query_results["documents"]:
-                docs = query_results["documents"][0]
-                metas = query_results["metadatas"][0] if "metadatas" in query_results else []
-                
+                docs = query_results["documents"][0] or []
+                raw_metas = query_results.get("metadatas") or [[]]
+                metas = raw_metas[0] or []
+
                 for idx, doc in enumerate(docs):
-                    meta = metas[idx] if idx < len(metas) else {}
+                    meta = metas[idx] if idx < len(metas) and metas[idx] is not None else {}
                     past_query = meta.get("query", "Unknown Query")
                     # Format past context
                     formatted = f"Past Query: {past_query}\nPast Report Summary/Details:\n{doc}"
